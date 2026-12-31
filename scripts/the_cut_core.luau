@@ -1255,7 +1255,7 @@ local function boss_tick(dt)
     hud = {
         pay = if heat.on then "PAY " .. money(bribe_owed()) .. " (75%)" else nil,
         time = clock_text(boss_left) .. (if stopped then " II" else ""),
-        what = if not paid_round and owe_job then "PAY + JOB" elseif not paid_round then "PAY" elseif owe_job then "JOB" else "ALL SET",
+        what = if not paid_round and owe_job then "PAY & JOB" elseif not paid_round then "PAY" elseif owe_job then "JOB" else "ALL SET",
         level = if heat.on then heat.level else 0,
         owe = (if paid_round then 0 else 1) + (if owe_job then 1 else 0), -- 2 red, 1 orange, 0 green
         heat = heat.on,
@@ -1327,7 +1327,7 @@ local function send_state()
     local owed, have = boss_owed(), wealth()
     local st = { robbed = places_robbed(), places = places_total(), done = activities_done(),
         total = #ACTIVITIES, kinds = {}, activities = {},
-        boss_owed = money(if heat.on then bribe_owed() else owed), boss_short = have < (if heat.on then bribe_owed() else owed), boss_left = math.floor(boss_left), boss_paused = (in_mission or menu_open) and not heat.on,
+        boss_owed = money(if heat.on then bribe_owed() else owed), boss_short = have < (if heat.on then bribe_owed() else owed), boss_cut = if heat.on then (if bribe_owed() > math.floor(have * BRIBE_CUT) then "Min" else "75%") elseif owed > math.floor(have * BOSS_CUT) then "Min" else "50%", boss_left = math.floor(boss_left), boss_paused = (in_mission or menu_open) and not heat.on,
         heat = heat.on, heat_level = heat.level, paid = paid_round, dirty = money(dirty), job_mission = JM.on,
         job = job_text(), job_done = job ~= nil and job.done }
     for _, k in ipairs(KIND_ORDER) do

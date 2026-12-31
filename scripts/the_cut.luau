@@ -90,21 +90,26 @@ local function build_rows()
             title = if state.heat then "PAY OFF THE COPS" else "MENDEZ PAYMENT",
             clock = if state.heat then "" elseif t >= 3600 then string.format("%d:%02d:%02d", t // 3600, (t // 60) % 60, t % 60) else string.format("%d:%02d", t // 60, t % 60),
             chip = if state.boss_paused then "Paused" else "",
-            hint = if paid then "Paid" elseif state.boss_short then "You're short"
-                elseif state.heat then "Pay to call off the cops" else "Pay now",
+            hint = if paid then "Paid" else tostring(state.boss_cut or "50%") .. " - " .. (if state.boss_short then "You're short"
+                elseif state.heat then "Call off cops" else "Pay now"),
             paid = paid, -- the payment card is green once paid, red until then
             on_select = if paid then nil else function() pcall(vise.events.emit, "thecut.pay", {}) ask_state() end })
         if state.heat then
             table.insert(list, { kind = "note", warn = true, text = "Pay 75% to call off his cops. Busted or dead: you lose everything." })
-        elseif state.boss_short and not state.paid then
-            table.insert(list, { kind = "note", warn = true, text = "You're short. When the timer ends, Mendez calls his cops." })
         end
         if state.job then
             table.insert(list, { kind = "check", wrap = true, label = "Job: " .. tostring(state.job), value = state.job_done == true,
                 detail = if state.job_done then "Done" elseif state.job_mission then "End" else "Start",
                 on_select = function() pcall(vise.events.emit, "thecut.job", {}) end })
-            if not state.job_done and not state.heat then
-                table.insert(list, { kind = "note", warn = true, text = "Not done when the timer ends? Mendez calls his cops." })
+        end
+        -- one warning for what he still wants when the timer ends (payment, job, or both)
+        if not state.heat then
+            local owe_pay = state.paid ~= true
+            local owe_job = state.job ~= nil and state.job_done ~= true
+            local what = if owe_pay and owe_job then "Not paid and job not done"
+                elseif owe_pay then "Not paid" elseif owe_job then "Job not done" else nil
+            if what then
+                table.insert(list, { kind = "note", warn = true, text = what .. " when the timer ends? Mendez calls his cops." })
             end
         end
         table.insert(list, { kind = "menu", label = "Robberies", icon = 9, detail = tostring(state.robbed or 0) .. "/" .. tostring(state.places or 0),
@@ -654,6 +659,8 @@ local go_back -- set below
 local function phone_tick()
     local okp, pending = ncall("UIEVENTS::EVENTS_UI_IS_PENDING", "u32->b", CHANNEL)
     if not okp or not pending then return end
+    -- Launches counted at earlier peeks are stale for this open.
+    launches()
     local msg = buffer.create(128)
     local ok, got = ncall("UIEVENTS::EVENTS_UI_PEEK_MESSAGE", "u32,buf->b", CHANNEL, msg)
     if not ok or not got then return end
@@ -788,12 +795,6 @@ vise.on_tick(function(dt)
     end
 
     focus_tick()
-    -- Our tile was opened (the phone reports it for our id): show ours over the Settings screen it opens, even when
-    -- the open message itself was missed or came before the report.
-    if not in_ours and launches() > 0 then
-        enter_ours("launch")
-        home_cleared_seen = nil
-    end
     phone_tick()
 
     if in_ours then
