@@ -95,7 +95,7 @@ local function build_rows()
             paid = paid, -- the payment card is green once paid, red until then
             on_select = if paid then nil else function() pcall(vise.events.emit, "thecut.pay", {}) ask_state() end })
         if state.heat then
-            table.insert(list, { kind = "note", warn = true, text = "His cops are on you until you can pay 75%. Busted or dead: you lose everything." })
+            table.insert(list, { kind = "note", warn = true, text = "Pay 75% to call off his cops. Busted or dead: you lose everything." })
         elseif state.boss_short and not state.paid then
             table.insert(list, { kind = "note", warn = true, text = "You're short. When the timer ends, Mendez calls his cops." })
         end

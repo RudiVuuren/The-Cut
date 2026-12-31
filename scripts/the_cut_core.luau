@@ -1224,8 +1224,6 @@ local function boss_tick(dt)
         end
     end
     if job_due then job_new() end
-    -- his cops come only if you can't pay: with enough money he takes the 75% at once
-    if heat.on and wealth() >= bribe_owed() then bribe_pay() end
     if wants_pay then
         wants_pay = false
         if heat.on then
