@@ -9,6 +9,12 @@ a job. Pay him and do the job, or his cops come for you. Get busted or killed an
 
 A story mode mod for [VISE](https://github.com/letilav0/VISE).
 
+## The goal
+
+- **Make The Cut:** rob all 96 places in one cycle while you keep Méndez paid and do his jobs.
+- Get busted or killed along the way and he takes everything: the cycle starts over from zero.
+- Rob them all and everything reopens for a new run, with whatever money you kept.
+
 ## How it plays
 
 **Méndez's rounds**
