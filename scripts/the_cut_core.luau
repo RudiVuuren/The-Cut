@@ -677,10 +677,22 @@ local function trunk_worth(veh)
     end
     return nil
 end
-local function bag_worth()
-    local p = player()
-    local inv = p and N("INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED", "h->i32", p)
-    if type(inv) ~= "number" or inv == -1 or inv == 0 then return nil end
+-- The other protagonist, when they are with you: the bags they carry count as yours (and get eaten too).
+local function partner_inv()
+    local me = player()
+    local pp = N("PLAYER::_GET_PARTNER_PED", "->h")
+    if not me or pp == nil or pp == 0 or pp == "0" or tostring(pp) == tostring(me) then return nil end
+    local okv, valid = pcall(vise.native.handle_valid, pp)
+    if okv and not valid then return nil end
+    local ax, ay, az = N("ENTITY::GET_ENTITY_COORDS", "h,b->v3", pp, false)
+    local bx, by, bz = player_pos()
+    if type(ax) ~= "number" or not bx or (ax - bx) ^ 2 + (ay - by) ^ 2 > 60 * 60 then return nil end
+    local inv = N("INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED", "h->i32", pp)
+    local mine = N("INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED", "h->i32", me)
+    if type(inv) ~= "number" or inv == -1 or inv == 0 or inv == mine then return nil end
+    return inv
+end
+local function carried_worth(inv)
     for at = 0, 3 do
         local top = buffer.create(32)
         if N("INVENTORY::_INVENTORY_FIND_GUID_AT_SLOT", "i32,i32,buf->b", inv, at, top) == true then
@@ -692,6 +704,18 @@ local function bag_worth()
         end
     end
     return 0, 0, 0
+end
+local function bag_worth()
+    local p = player()
+    local inv = p and N("INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED", "h->i32", p)
+    if type(inv) ~= "number" or inv == -1 or inv == 0 then return nil end
+    local w, u, b = carried_worth(inv)
+    local pinv = partner_inv()
+    if pinv and w then
+        local w2, u2, b2 = carried_worth(pinv)
+        if w2 then w, u, b = w + w2, u + u2, b + b2 end
+    end
+    return w, u, b
 end
 bag_value, bag_units, bag_t = nil, nil, 0
 -- Your cars' trunks live in your own inventory (under each owned car, garages too): every trunk record there is read.
@@ -797,7 +821,7 @@ local function eat_under(inv, holder, carried)
                     local key = ghex(g)
                     local q = buffer.readu32(loot, 0x30)
                     if q > 0 and (eating[key] == nil or clock - eating[key].at > 8) then
-                        eating[key] = { g = g, item = item, q = q, at = clock, carried = carried }
+                        eating[key] = { g = g, item = item, q = q, at = clock, carried = carried, inv = inv }
                         pcall(vise.events.emit, "loottake.remove", { inv = inv, item = item, g = key, n = q, kind = 0x2580F5BB })
                     end
                 end
@@ -811,7 +835,7 @@ local function eat(inv, start_new)
         if clock - e.at > 1.5 then
             local rec = buffer.create(256)
             local now = 0
-            if N("INVENTORY::INVENTORY_GET_INVENTORY_ITEM", "i32,buf,buf,b->b", inv, e.g, rec, false) == true and buffer.readu32(rec, 0x10) == e.item then
+            if N("INVENTORY::INVENTORY_GET_INVENTORY_ITEM", "i32,buf,buf,b->b", e.inv or inv, e.g, rec, false) == true and buffer.readu32(rec, 0x10) == e.item then
                 now = buffer.readu32(rec, 0x30)
             end
             local gone = math.max(0, e.q - now)
@@ -834,6 +858,9 @@ local function eat(inv, start_new)
     if not start_new then return end
     local h = holder_of(inv)
     if h then eat_under(inv, h, true) end
+    local pinv = partner_inv()
+    local ph = pinv and holder_of(pinv)
+    if ph then eat_under(pinv, ph, true) end
     for _, g in ipairs(trunks) do eat_under(inv, g, false) end
 end
 local EAT_AFTER = 30 -- loot is eaten 30 s after anything was last added (room to fill a bag first)

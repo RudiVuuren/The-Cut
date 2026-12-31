@@ -643,11 +643,20 @@ local function hold_navigation()
     end
 end
 
+-- Tell VISE (and mods that ask it, such as the keyboard and mouse controls' phone touchscreen) that our screen is
+-- up over the phone, so their input goes to us and not to the Settings screen underneath.
+local function claim_phone(on)
+    local ph = phone_table()
+    if ph == nil or type(ph.overlay_set) ~= "function" or phone_app_id == nil then return end
+    pcall(ph.overlay_set, phone_app_id, on, if on then APP_LABEL else nil)
+end
+
 local function leave_ours(why)
     if not in_ours then return end
     in_ours = false
     home_cleared_seen = nil
     rt_detach()
+    claim_phone(false)
 
 end
 
@@ -664,6 +673,7 @@ local function enter_ours(how)
         for i, r in ipairs(rows) do if selectable(r) then sel = i break end end
     end
     opened_at = now()
+    claim_phone(true)
 
 end
 
