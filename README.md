@@ -7,7 +7,7 @@
 Captain Aldo Méndez, a corrupt cop, owns you now. Every 20 minutes he takes half of everything you have and gives you
 a job. Pay him and do the job, or his cops come for you. Get busted or killed and he takes it all.
 
-A GTA VI story mode mod for [VISE](https://github.com/letilav0/VISE) (game build 1.0.2.1).
+A story mode mod for [VISE](https://github.com/letilav0/VISE).
 
 ## How it plays
 
