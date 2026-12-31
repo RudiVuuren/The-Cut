@@ -14,7 +14,7 @@
 -- Needs: plugins\cyclelock.asi (keeps places shut, reports robberies), plugins\worldwatch.asi (the game's stats
 -- reports), plugins\fitness_events.asi (workouts), plugins\loottake.asi (takes loot out of bags). Places come from
 -- the_cut_places.luau (Completionist VI lists); the phone app is the_cut.luau (events "thecut.ask" -> "thecut.state",
--- "thecut.pay", "thecut.job"). Each story save keeps its own data (save blobs "TheCut" and "TheCut Sites").
+-- "thecut.pay", "thecut.dev"). Each story save keeps its own data (save blobs "TheCut" and "TheCut Sites").
 local GameUI = require("game_ui")
 local PLACES = require("the_cut_places")
 
@@ -96,6 +96,7 @@ local done = {}      -- activity id -> true (this cycle's checklist)
 local robbed = {}    -- place index -> true
 local skipped = {}   -- place index -> true (can't be robbed: no longer counts)
 local sites = {}     -- robbery site / hideout hashes shut through cyclelock this cycle
+local paused = false -- nothing counts, Méndez's clock stops, robbed places stay shut
 local dirty = 0       -- dirty money: everything you earn lands here, out of your pocket, until an activity launders it
 local BOSS_EVERY, BOSS_MIN, BOSS_CUT, BRIBE_CUT = 20 * 60, 10000, 0.5, 0.75
 local boss_left = BOSS_EVERY -- seconds until Méndez collects
@@ -229,6 +230,7 @@ end
 -- Dirty money: the loot in your stash bags, taken out of them (see "Méndez eats the loot") and kept here. An activity
 -- launders all of it into your bank, once per activity per round. Cash and bank stay yours. Méndez is paid from dirty
 -- money first, and a bust takes it too.
+local LAUNDER = 10000 -- (the developer page's "Launder $10,000")
 local seen_cash, seen_bank = nil, nil -- the balances as the mod last left them
 local recent_gains
 local function money_sync() seen_cash, seen_bank = balance(CASH), balance(BANK) end
@@ -277,8 +279,8 @@ local function money_tick()
     end
 end
 local laundered_round = {} -- activity id -> true once it laundered this round (each activity cleans once a round)
-local function launder()
-    local amount = dirty
+local function launder(how, all)
+    local amount = if all then dirty else math.min(LAUNDER, dirty)
     if amount <= 0 then return end
     dirty -= amount
     N("VISE::_ADD_CASH", "u32,i64->i64", BANK, amount)
@@ -536,10 +538,10 @@ local in_mission, in_gym, rod_in_hand, menu_open = false, false, false, false
 
 ------------------------------------------------------------------------------------------------- counting things
 local function complete(a, how)
-    if a == nil then return end
+    if paused or a == nil then return end
     if not laundered_round[a.id] and dirty > 0 then -- an activity not yet done this round cleans all your dirty money
         laundered_round[a.id] = true
-        launder()
+        launder(a.id, true)
     end
     if done[a.id] then return end
     done[a.id] = true
@@ -894,7 +896,7 @@ local function foot_tick() -- (now: settles the places waiting for loot)
     end
 end
 local function watch_closed()
-    if clock - ended_at < 20 then return end
+    if paused or clock - ended_at < 20 then return end
     for i, pl in ipairs(PLACES) do
         if pl[6] ~= 0 then
             local flags = N("MISC::_GET_STATE_FLAGS_OF_CONTENT_LOCATION", "u32->i32", pl[6])
@@ -969,6 +971,7 @@ local function model_key(v)
     return (m:gsub("^0x", "")):upper()
 end
 local function watch_ride(dt)
+    if paused then return end
     local p = player()
     if not p or N("PED::IS_PED_IN_ANY_VEHICLE", "h,b->b", p, false) ~= true then return end
     local v = N("PED::GET_VEHICLE_PED_IS_USING", "h->h", p)
@@ -1021,9 +1024,7 @@ local function lock_tick()
                     if pl[1] == "gang" and d < bd then best, bd = k, d end
                 end
             end
-            if best then mark_robbed(best, rep.why) else  end
-        else
-
+            if best then mark_robbed(best, rep.why) end
         end
     end
     save()
@@ -1198,6 +1199,10 @@ pcall(vise.events.on, "thecut.pay", function() wants_pay = true end)
 local look_t = 0
 local was_dead, was_arrested = false, false
 local function boss_tick(dt)
+    if paused then
+        hud = { text = "THE CUT PAUSED" }
+        return
+    end
     look_t += dt
     if look_t > 0.5 then
         look_t = 0
@@ -1294,6 +1299,13 @@ pcall(vise.ui.on_hud, function()
         local ok, drew = pcall(vise.ui.draw_text_px, x, y, t, SIZE, 1, 1, 1, a, 2, 0)
         if not (ok and drew) then pcall(vise.ui.draw_text, x, y, t, 1, 1, 1, a) end
     end
+    if h.text then -- paused
+        local tw = width(h.text)
+        local x = (vw - tw - PAD * 2) / 2
+        vise.ui.draw_rect(x, 6, tw + PAD * 2, SIZE + 16, 0.04, 0.04, 0.05, 0.70, 12.0)
+        text(x + PAD, 14, h.text, 1)
+        return
+    end
     local left = h.pay or (h.time .. "   " .. h.what)
     local clock_icon = h.pay == nil
     local right = if h.level >= HEAT_MAX then "MAX" else tostring(h.level)
@@ -1326,7 +1338,7 @@ local function send_state()
     state_wanted = false
     local owed, have = boss_owed(), wealth()
     local st = { robbed = places_robbed(), places = places_total(), done = activities_done(),
-        total = #ACTIVITIES, kinds = {}, activities = {},
+        total = #ACTIVITIES, kinds = {}, activities = {}, paused = paused,
         boss_owed = money(if heat.on then bribe_owed() else owed), boss_short = have < (if heat.on then bribe_owed() else owed), boss_cut = if heat.on then (if bribe_owed() > math.floor(have * BRIBE_CUT) then "Min" else "75%") elseif owed > math.floor(have * BOSS_CUT) then "Min" else "50%", boss_left = math.floor(boss_left), boss_paused = (in_mission or menu_open) and not heat.on,
         heat = heat.on, heat_level = heat.level, paid = paid_round, dirty = money(dirty), job_mission = JM.on,
         job = job_text(), job_done = job ~= nil and job.done }
@@ -1358,11 +1370,62 @@ local function send_state()
     pcall(vise.events.emit, "thecut.state", st)
 end
 
--- The app's Job row ("thecut.job"): start or end the job as a mission, on the tick where natives work.
-local job_tap = false
-pcall(vise.events.on, "thecut.job", function() job_tap = true end)
-local function job_tap_tick()
-    if job_tap then job_tap = false jm_toggle(in_mission) state_wanted = true end
+-- Developer tests from the app ("thecut.dev" {c, a}), run on the tick where natives work.
+local dev_queue = {}
+pcall(vise.events.on, "thecut.dev", function(e) if type(e) == "table" then table.insert(dev_queue, e) end end)
+local DEV = {
+    pause = function(a)
+        paused = a == true
+        if paused and heat.on then heat_stop("paused") end
+        tip(if paused then "The Cut Paused" else "The Cut Resumed")
+    end,
+    timer = function(a) boss_left = tonumber(a) or boss_left end,
+    heat = function() heat_start("Méndez called the cops on you. Pay him now to lose them!") end,
+    job = function() job_new() end,
+    launder = function() launder("test") end,
+    launder_all = function() launder("test, all", true) end,
+    job_done = function() if job then mark_robbed(job.i, "test") end end,
+    heat_up = function() if heat.on then heat_start("") else heat_start("Méndez called the cops on you. Pay him now to lose them!") end end,
+    bust = function() busted("busted") end,
+    unpay = function() paid_round = false end,
+    pay_done = function()
+        paid_round = true
+        if heat.on then heat_stop("marked paid") end
+        tip("Payment Marked Complete")
+        save()
+    end,
+    gps = function() jm_toggle(in_mission) end,
+    clear_heat = function() if heat.on then heat_stop("cleared") tip("Heat Removed") end end,
+    skip = function()
+        local n = nearest_left()
+        if n then skipped[n.i] = true refresh_blips = true tip(PLACES[n.i][2] .. " Skipped") end
+    end,
+    rob = function() local n = nearest_left() if n then mark_robbed(n.i, "test") end end,
+    locks = function() pcall(vise.events.emit, "cyclelock.ask", {}) end,
+    act_on = function(a) complete(ACT_BY_ID[tostring(a)], "test") end,
+    act_off = function(a) done[tostring(a)] = nil end,
+    reset = function() -- everything back to a fresh start: places, activities, dirty money, round, job, cops
+        if heat.on then heat_stop("reset") end
+        if JM.on then pcall(jm_end) end
+        dirty, dirty_note = 0, 0
+        table.clear(recent_gains)
+        reset_cycle()
+        new_round()
+        tip("The Cut Reset")
+    end,
+    timeouts = function() clear_timeouts() tip("Robbery Timeouts Cleared") end,
+}
+local function dev_tick()
+    while #dev_queue > 0 do
+        local e = table.remove(dev_queue, 1)
+        local f = DEV[tostring(e.c)]
+        if f then
+            f(e.a)
+
+            save()
+        end
+        state_wanted = true
+    end
 end
 
 --------------------------------------------------------------------------------------------------------- saves
@@ -1371,8 +1434,8 @@ local SAVE_CORE, SAVE_SITES = "TheCut", "TheCut Sites"
 local save_gen = nil
 persist = function()
     if save_gen == nil then return end
-    local core = string.format("v1;c=1;d=%s;r=%s;k=%s;b=%d;pd=%d;j=%d;jd=%d;dm=%d", key_list(done), key_list(robbed),
-        key_list(skipped), math.floor(boss_left), if paid_round then 1 else 0,
+    local core = string.format("v1;c=1;d=%s;r=%s;k=%s;b=%d;p=%d;pd=%d;j=%d;jd=%d;dm=%d", key_list(done), key_list(robbed),
+        key_list(skipped), math.floor(boss_left), if paused then 1 else 0, if paid_round then 1 else 0,
         if job then job.i else 0, if job and job.done then 1 else 0, math.floor(dirty))
     pcall(vise.gameui.save_set, SAVE_CORE, save_gen, core)
     pcall(vise.gameui.save_set, SAVE_SITES, save_gen, hex_list(sites))
@@ -1380,7 +1443,7 @@ end
 local function field(str, key) return string.match(str, ";" .. key .. "=([^;]*)") end
 local function apply_save(core, site_list)
     done, robbed, skipped, sites, ride_time = {}, {}, {}, {}, {}
-    boss_left, paid_round, job, job_due = BOSS_EVERY, false, nil, true
+    boss_left, paused, paid_round, job, job_due = BOSS_EVERY, false, false, nil, true
     dirty, seen_cash = 0, nil
     table.clear(closed_was) table.clear(closed_at) table.clear(recent_gains)
 
@@ -1392,6 +1455,7 @@ local function apply_save(core, site_list)
         for n in string.gmatch(field(core, "r") or "", "%d+") do robbed[tonumber(n)] = true end
         for n in string.gmatch(field(core, "k") or "", "%d+") do skipped[tonumber(n)] = true end
         boss_left = math.clamp(tonumber(field(core, "b")) or BOSS_EVERY, 0, BOSS_EVERY) -- (older versions ran longer rounds)
+        paused = field(core, "p") == "1"
         paid_round = field(core, "pd") == "1"
         dirty = tonumber(field(core, "dm")) or 0
         local ji, jl = tonumber(field(core, "j")), tonumber(field(core, "jd"))
@@ -1429,11 +1493,13 @@ vise.on_tick(function(dt)
     dt = (type(dt) == "number" and dt > 0 and dt < 1) and dt or 0.033
     clock += dt
     pcall(save_tick)
-    pcall(job_tap_tick)
+    pcall(dev_tick)
     pcall(workout_tick)
     pcall(boss_tick, dt)
     pcall(lock_tick)
+    if not paused then
         pcall(money_tick)
+    else seen_cash = nil end
     if state_wanted then pcall(send_state) end
     if refresh_blips and clock - ended_at > 3 then -- (a moment after a save loads)
         local okb, errb = pcall(draw_blips)

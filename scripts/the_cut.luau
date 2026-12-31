@@ -1,8 +1,8 @@
 --!nonstrict
 -- The Cut: the phone app of The Cut (scripts\the_cut_core.luau). Main screen: dirty money (opens the activities),
 -- Méndez's payment card, his job (tap to start or end it as a mission), the robberies (by type, then by distance;
--- pick one to set the GPS). It asks for the state with "thecut.ask" and gets "thecut.state"; "thecut.pay" pays,
--- "thecut.job" starts or ends the job mission.
+-- pick one to set the GPS), and a hidden Developer page (press it 10 times). It asks for the state with
+-- "thecut.ask" and gets "thecut.state"; "thecut.pay" pays, "thecut.dev" runs a developer command.
 -- The handset screen, tile and stock-screen queue are VIPhoneApp's by Grosskeks (CC BY 4.0,
 -- github.com/grosskeks/VIPhoneApp): a clone of the Settings screen, covered by a render target on the phone in the
 -- character's hand, drawn with script sprites (media/cut_art.png icons, phone_glyphs text).
@@ -65,13 +65,15 @@ local state = nil
 pcall(vise.events.on, "thecut.state", function(st) if type(st) == "table" then state = st end end)
 local function ask_state() pcall(vise.events.emit, "thecut.ask", {}) end
 
-local page = "main" -- "main", "activities" or "robberies"
+local page = "main" -- "main", "activities", "robberies", "dev" or "dev_..."
 local page_sel = {} -- page -> remembered selection
 local function go_page(p)
     page_sel[page] = sel
     page = p
 end
 
+local DEV_PRESSES = 10
+local dev_taps, dev_tap_at, dev_unlocked = 0, -10, false
 local function build_rows()
     local list = {}
     if state == nil then
@@ -100,7 +102,7 @@ local function build_rows()
         if state.job then
             table.insert(list, { kind = "check", wrap = true, label = "Job: " .. tostring(state.job), value = state.job_done == true,
                 detail = if state.job_done then "Done" elseif state.job_mission then "End" else "Start",
-                on_select = function() pcall(vise.events.emit, "thecut.job", {}) end })
+                on_select = function() pcall(vise.events.emit, "thecut.dev", { c = "gps" }) end })
         end
         -- one warning for what he still wants when the timer ends (payment, job, or both)
         if not state.heat then
@@ -114,7 +116,53 @@ local function build_rows()
         end
         table.insert(list, { kind = "menu", label = "Robberies", icon = 9, detail = tostring(state.robbed or 0) .. "/" .. tostring(state.places or 0),
             on_select = function() go_page("robberies") end })
-    elseif page == "activities" then    elseif page == "activities" then
+        -- Developer: hidden behind 10 presses (then open for the rest of the session)
+        local left_presses = DEV_PRESSES - dev_taps
+        table.insert(list, { kind = "action", label = "Developer", faint = not dev_unlocked,
+            detail = if dev_unlocked then nil elseif dev_taps > 0 then string.format("%d more", left_presses) else nil,
+            on_select = function()
+                if not dev_unlocked then
+                    if now() - dev_tap_at > 3 then dev_taps = 0 end
+                    dev_tap_at = now()
+                    dev_taps += 1
+                    if dev_taps >= DEV_PRESSES then dev_unlocked = true else return end
+                end
+                go_page("dev")
+            end })
+    elseif string.sub(page, 1, 3) == "dev" then
+        local function cmd(c, arg) pcall(vise.events.emit, "thecut.dev", { c = c, a = arg }) ask_state() end
+        local function act(label, c, arg) return { kind = "action", label = label, on_select = function() cmd(c, arg) end } end
+        if page == "dev" then
+            table.insert(list, { kind = "check", label = "Pause The Cut", value = state.paused == true,
+                on_select = function() cmd("pause", not (state.paused == true)) end })
+            table.insert(list, { kind = "menu", label = "Captain Mendez", icon = 10, detail = "", on_select = function() go_page("dev_mendez") end })
+            table.insert(list, { kind = "menu", label = "Places", icon = 7, detail = "", on_select = function() go_page("dev_places") end })
+            table.insert(list, { kind = "menu", label = "Activities", icon = 8, detail = "", on_select = function() go_page("dev_acts") end })
+            table.insert(list, act("Reset Everything", "reset"))
+        elseif page == "dev_mendez" then
+            table.insert(list, act("Reset Time", "timer", 1200))
+            table.insert(list, act("Call Cops", "heat"))
+            table.insert(list, act("Remove Heat", "clear_heat"))
+            table.insert(list, act("Raise Heat", "heat_up"))
+            table.insert(list, act("New Job", "job"))
+            table.insert(list, act("Complete Payment", "pay_done"))
+            table.insert(list, act("Complete Job", "job_done"))
+            table.insert(list, act("Launder $10,000", "launder"))
+            table.insert(list, act("Launder All Dirty Money", "launder_all"))
+            table.insert(list, act("Get Busted", "bust"))
+        elseif page == "dev_places" then
+            table.insert(list, act("Skip Nearest Place", "skip"))
+            table.insert(list, act("Mark Nearest Place Robbed", "rob"))
+            table.insert(list, act("Refresh Locks", "locks"))
+            table.insert(list, act("Clear Robbery Timeouts", "timeouts"))
+        elseif page == "dev_acts" then
+            for _, a in ipairs(state.activities or {}) do
+                local id = tostring(a.id)
+                table.insert(list, { kind = "check", label = tostring(a.label), value = a.done == true,
+                    on_select = function() cmd(if a.done == true then "act_off" else "act_on", id) end })
+            end
+        end
+    elseif page == "activities" then
         table.insert(list, { kind = "note", text = "Loot in your bags becomes dirty money. Each activity launders all of it into your bank, once per round. Activities are reset upon completing all of them." })
         for pass = 1, 2 do
             local want = pass == 2
@@ -247,8 +295,6 @@ local function load_pic(path, name)
     local ok, key, err = pcall(g.picture_load, path, name)
     if ok and key then
         pics[name] = { key = tostring(key), hash = vise.joaat(name) }
-    else
-
     end
 end
 
@@ -416,11 +462,12 @@ local function header()
         text(142, 66, "THE CUT", "bold", 54, C.white)
     else
         art(ART.back, 26, 70, 48, 48, C.soft)
-        local title = if page == "activities" then "Activities" else "Robberies"
+        local DEV_TITLES = { dev = "Developer", dev_mendez = "Mendez", dev_places = "Places", dev_acts = "Activities" }
+        local title = if page == "activities" then "Activities" elseif DEV_TITLES[page] then DEV_TITLES[page] else "Robberies"
         text(84, 54, title, "bold", 50, C.white)
         local sub = ""
         if state then
-            sub = if page == "activities" then string.format("%s/%s done", tostring(state.done or 0), tostring(state.total or 0))
+            sub = if page == "dev" then "Tests" elseif DEV_TITLES[page] then "Developer" elseif page == "activities" then string.format("%s/%s done", tostring(state.done or 0), tostring(state.total or 0))
                 else string.format("%s/%s robbed", tostring(state.robbed or 0), tostring(state.places or 0))
         end
         text(86, 112, sub, "regular", 26, C.soft)
@@ -692,8 +739,6 @@ local function phone_tick()
         if launches() > 0 or ours_recently or grid_ours then
             enter_ours("event open")
             home_cleared_seen = nil
-        else
-
         end
     elseif kind == MSG_ACTION and arg == ACTION_CLOSE then
         leave_ours("closed")
@@ -723,7 +768,7 @@ go_back = function(why)
     if now() - last_back < 0.35 then return end
     last_back = now()
     if page ~= "main" then
-        page = "main"
+        page = if string.sub(page, 1, 4) == "dev_" then "dev" else "main"
         rows = build_rows()
         sel = page_sel[page] or 1
         if rows[sel] == nil or not selectable(rows[sel]) then sel = 1 end
