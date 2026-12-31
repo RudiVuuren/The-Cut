@@ -1,51 +1,102 @@
 # The Cut
 
+<p align="center"><img src="images/cover.png" width="800" alt="The Cut"></p>
+
 **Rob everything. Pay Méndez. Every 20 minutes.**
 
-Captain Aldo Méndez, the corrupt cop, owns you now. Every 20 minutes he takes 50% of all your money (cash and bank, at least $10,000). Can't pay? He takes what you have and calls his cops to relentlessly chase you for 10 minutes with 5 stars. Your savings won't last: keep robbing, keep moving.
+Captain Aldo Méndez, a corrupt cop, owns you now. Every 20 minutes he takes half of everything you have and gives you
+a job. Pay him and do the job, or his cops come for you. Get busted or killed and he takes it all.
 
-## The cycle
+A GTA VI story mode mod for [VISE](https://github.com/letilav0/VISE) (game build 1.0.2.1).
 
-* 211 places to rob: 108 stick ups, 35 pawn shops & jewelers, 22 banks, 7 payday loans and 39 gang hideouts, all on the map with their own icon and filter row.
-* A robbed place stays shut until the cycle ends (the game's own timeouts can't reopen it). Paint & Spray too, after you sell a car there.
-* 13 activities to complete (finish them, quitting doesn't count): fishing, hunting, races, selling a car, cardio and strength workouts, pool, kayak, jet ski, bicycle, basketball, golf and mini golf.
-* Rob every place and complete every activity: everything reopens and a new cycle starts.
+## How it plays
 
-## Buying time
+**Méndez's rounds**
 
-* Each activity adds 20 minutes to Méndez's timer, once per round, so the activities stay in the loop between the robberies.
-* Pay early from the app and you keep the time you had left.
-* His timer stops during missions and races, with the map open, and while you do an activity that can still add time.
+- Every 20 minutes Méndez takes **50%** of everything you have: dirty money first, then cash, then bank. He always
+  takes at least $10,000.
+- Each round he gives you a **job**: rob one of the 10 places nearest to you. The job is done when that place goes
+  on timeout.
+- Only missions and the pause map stop his clock.
 
-## The Cut phone app
+**His cops**
 
-* Méndez's payment card with the countdown, the activity checklist, and every place by distance (pick one to set your GPS).
-* Always-on timer at the top of the screen (orange in the last 5 minutes, red while his cops chase you).
-* Bank vault doors open by themselves.
-* Each story save keeps its own cycle, robberies, activities and timer.
+- If you can't pay, or you missed his job, he calls his cops: the game's own 5-star police. They always know where
+  you are, and they aim better every 2 minutes (heat 1 to 4, shown at the top of the screen).
+- Paying him off costs **75%** of everything. If you can afford it, he takes it at once and his cops stand down. A
+  new round and job start.
+- Busted or killed outside a mission: Méndez takes everything and the whole cycle starts over.
+
+**Dirty money**
+
+- Every piece of loot in your stash bags, carried or in any car's trunk (garages too), becomes **dirty money** 30
+  seconds after you last add to them. You can't sell it to a fence.
+- Cash and bank money stays yours.
+- Finish an **activity** to launder all of your dirty money into your bank. Each activity launders once per round.
+- The 11 activities: fishing, hunting, racing, the gym, pool, kayak, jet ski, bicycle, basketball, golf and mini
+  golf. When you've done them all, the list starts over.
+
+**The cycle**
+
+- 96 places to rob: banks, jewelers, pawn shops and gang hideouts.
+- A robbed place stays shut until you've robbed them all. Then everything reopens and a new cycle starts.
+- A place only counts as robbed when you got loot near it, so drive-bys, fights and robberies by other people don't
+  count.
+- Bank vault doors open by themselves.
+
+**The map and the phone**
+
+- Every place is on the pause map under its own **The Cut** filter, grouped by area. Places still to rob have the red
+  icon; robbed places have a green one.
+- The **The Cut** phone app shows your dirty money (tap it for the activities), Méndez's payment and timer, his job
+  (tap it to start or end it as a mission, with the game's marker and route), and every place by type and distance
+  (pick one to set your GPS).
+- Each story save keeps its own cycle, robberies, money and timer.
 
 ## Install
 
-Requires [VISE](https://github.com/letilav0/VISE) (GTA VI build 1.0.2.1) with its Luau script plugin. Download the ready-to-install zip from gta6-mods.fr, extract it into your game folder (the folder that contains vise.ini) and let `plugins` and `scripts` merge. Start the game, open your phone twice and tap The Cut.
+1. Install [VISE](https://github.com/letilav0/VISE) 1.1.0 or later with its own installer. The Cut needs its Luau
+   script plugin.
+2. Copy the `scripts` and `plugins` folders into your game folder (the one that contains `vise.ini`) and let them
+   merge.
+3. Start the game, load your story save, open your phone and tap **The Cut**.
 
-## Source files
+If something doesn't work, look for lines that start with `[the cut]` in `vise.log`.
 
-| File | In the game folder |
-| --- | --- |
-| `the_cut_core.luau`, `the_cut.luau`, `the_cut_vaults.luau` | `scripts\` |
-| `the_cut_places.luau`, `the_cut_clone_pool.luau` | `scripts\lib\` |
-| `the_cut.png`, `cut_art.png` | `scripts\media\` |
-| `cyclelock.cpp` | `plugins\cyclelock.asi` |
-| `worldwatch.cpp` | `plugins\worldwatch.asi` |
-| `fitness_events.cpp` + `fast_run_hooks.hpp` | `plugins\fitness_events.asi` |
+## Files
 
-Build a plugin with the VISE Developer SDK and MinGW-w64:
-`x86_64-w64-mingw32-g++ -O2 -std=c++17 -shared -static -static-libgcc -static-libstdc++ -I<VISE SDK>/sdk/include cyclelock.cpp -o cyclelock.asi`
+| File | In the game folder | What it does |
+| --- | --- | --- |
+| `scripts/the_cut_core.luau` | `scripts\` | The mod: rounds, jobs, cops, loot, activities, map |
+| `scripts/the_cut.luau` | `scripts\` | The phone app |
+| `scripts/the_cut_vaults.luau` | `scripts\` | Opens bank vault doors |
+| `scripts/lib/the_cut_places.luau` | `scripts\lib\` | The places to rob |
+| `scripts/lib/phone_clone_pool.luau`, `phone_glyphs.luau` | `scripts\lib\` | Phone screen and lettering |
+| `scripts/media/*` | `scripts\media\` | Icons, art and font atlas |
+| `plugins/cyclelock.asi` | `plugins\` | Keeps robbed places shut, reports robberies |
+| `plugins/worldwatch.asi` | `plugins\` | Passes the game's activity and arrest reports to the mod |
+| `plugins/fitness_events.asi` | `plugins\` | Reports finished workouts |
+| `plugins/loottake.asi` | `plugins\` | Takes loot out of your bags |
+
+The plugin sources are in `src`. Build one with the VISE SDK and MinGW-w64:
+
+```
+x86_64-w64-mingw32-g++ -O2 -std=c++17 -shared -static -static-libgcc -static-libstdc++ -I<VISE>/sdk/include src/cyclelock.cpp -o cyclelock.asi
+```
 
 ## Credits
 
-VIPhoneApp by Grosskeks; Completionist VI; The Ultimate Bank Heist Mod; Cooldown Manager; VISE Menu Fast Run engine; gta6-runtime-hashes (data).
+- [VISE](https://github.com/letilav0/VISE) by letilav0: the mod loader and script runner The Cut is built on.
+- [VIPhoneApp](https://github.com/grosskeks/VIPhoneApp) by Grosskeks: the phone handset code and screen allocator
+  (CC BY 4.0).
+- Ober Driver by armaku: the phone's lettering atlas (MIT), set in the **Inter** typeface (SIL Open Font License 1.1,
+  see `scripts/media/Inter-LICENSE.txt`).
+- [Merge Da Bags / Hitch Your Stash](https://github.com/NaveeleaL/VItamins) by NaveeleaL: how to read stash bags and
+  the worth of each kind of loot (MIT).
+- VC Network by boink821-ux: the layout of the game's remove request that `loottake.asi` sends.
+- Completionist VI: the lists of places.
+- The Ultimate Bank Heist Mod by FireMedicMason: the vault door models.
 
 ## License
 
-MIT (see LICENSE). Parts from others keep their own licenses: VIPhoneApp parts (the handset code in `the_cut.luau`, `the_cut_clone_pool.luau`) are CC BY 4.0; `fast_run_hooks.hpp` is MIT.
+MIT (see LICENSE). Parts from others keep their own licenses, as listed under Credits.
