@@ -39,8 +39,8 @@ A story mode mod for [VISE](https://github.com/letilav0/VISE).
 
 **Dirty money**
 
-- Every piece of loot in your stash bags, carried or in any car's trunk (garages too), becomes **dirty money** 30
-  seconds after you last add to them. You can't sell it to a fence.
+- Every piece of loot in your stash bags, carried by you or your partner or in any car's trunk (garages too), becomes
+  **dirty money** 30 seconds after you last add to them. You can't sell it to a fence.
 - Cash and bank money stays yours.
 - Finish an **activity** to launder all of your dirty money into your bank. Each activity launders once per round.
 - The 11 activities: fishing, hunting, racing, the gym, pool, kayak, jet ski, bicycle, basketball, golf and mini
@@ -52,7 +52,8 @@ A story mode mod for [VISE](https://github.com/letilav0/VISE).
 - A robbed place stays shut until you've robbed them all. Then everything reopens and a new cycle starts.
 - A place only counts as robbed when you got loot near it, so drive-bys, fights and robberies by other people don't
   count.
-- Bank vault doors open by themselves.
+- Cut bank vaults open yourself: [F] at the vault door starts the blowtorch, the alarm goes off 10-30 seconds later,
+  and the trolleys inside hold marked cash (18 vaults: 17 banks and a jewelry store).
 
 **The map and the phone**
 
@@ -81,7 +82,8 @@ If something doesn't work, open an issue here on GitHub.
 | --- | --- | --- |
 | `scripts/the_cut_core.luau` | `scripts\` | The mod: rounds, jobs, cops, loot, activities, map |
 | `scripts/the_cut.luau` | `scripts\` | The phone app |
-| `scripts/the_cut_vaults.luau` | `scripts\` | Opens bank vault doors |
+| `scripts/the_cut_vault_heist.luau` | `scripts\` | Vault heists (blowtorch, alarm, cash trolleys) |
+| `scripts/lib/the_cut_vault_*.luau`, `the_cut_prompt_helpers.luau` | `scripts\lib\` | Vault list, settings and world prompts |
 | `scripts/lib/the_cut_places.luau` | `scripts\lib\` | The places to rob |
 | `scripts/lib/phone_clone_pool.luau`, `phone_glyphs.luau` | `scripts\lib\` | Phone screen and lettering |
 | `scripts/media/*` | `scripts\media\` | Icons, art and font atlas |
@@ -107,7 +109,8 @@ x86_64-w64-mingw32-g++ -O2 -std=c++17 -shared -static -static-libgcc -static-lib
   the worth of each kind of loot (MIT).
 - VC Network by boink821-ux: the layout of the game's remove request that `loottake.asi` sends.
 - Completionist VI: the lists of places.
-- The Ultimate Bank Heist Mod by FireMedicMason: the vault door models.
+- [Vault Heist](https://github.com/Hiro1137/vault-heist) by Hiro1137: the vault heists, built in (MIT, see
+  `scripts/media/VaultHeist-LICENSE.txt`).
 
 ## License
 
