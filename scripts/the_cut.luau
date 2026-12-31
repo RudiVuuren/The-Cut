@@ -654,8 +654,6 @@ local go_back -- set below
 local function phone_tick()
     local okp, pending = ncall("UIEVENTS::EVENTS_UI_IS_PENDING", "u32->b", CHANNEL)
     if not okp or not pending then return end
-    -- Launches counted at earlier peeks are stale for this open.
-    launches()
     local msg = buffer.create(128)
     local ok, got = ncall("UIEVENTS::EVENTS_UI_PEEK_MESSAGE", "u32,buf->b", CHANNEL, msg)
     if not ok or not got then return end
@@ -790,6 +788,12 @@ vise.on_tick(function(dt)
     end
 
     focus_tick()
+    -- Our tile was opened (the phone reports it for our id): show ours over the Settings screen it opens, even when
+    -- the open message itself was missed or came before the report.
+    if not in_ours and launches() > 0 then
+        enter_ours("launch")
+        home_cleared_seen = nil
+    end
     phone_tick()
 
     if in_ours then
