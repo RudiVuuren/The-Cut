@@ -17,7 +17,7 @@ local APP_ID = "the_cut"
 local APP_LABEL = "The Cut"
 local ICON_PATH = "media/the_cut.png"
 
--- Phone UI event protocol (build 1.0.2.1).
+-- Phone UI event protocol.
 local CHANNEL = 0xC44A10D7
 local MSG_FOCUS, MSG_ACTION = 0x984750E7, 0xB841988C
 local ACTION_OPEN, ACTION_CLOSE, ACTION_BACK = 0xE15DE0A1, 0xDE4D21CB, 0x728E4B44
