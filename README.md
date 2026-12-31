@@ -23,8 +23,8 @@ A story mode mod for [VISE](https://github.com/letilav0/VISE).
 
 - If you can't pay, or you missed his job, he calls his cops: the game's own 5-star police. They always know where
   you are, and they aim better every 2 minutes (heat 1 to 4, shown at the top of the screen).
-- Paying him off costs **75%** of everything. If you can afford it, he takes it at once and his cops stand down. A
-  new round and job start.
+- If you can afford his payment when the timer ends, he takes it by himself.
+- To call off his cops, pay him **75%** of everything from the app. A new round and job start.
 - Busted or killed outside a mission: Méndez takes everything and the whole cycle starts over.
 
 **Dirty money**
