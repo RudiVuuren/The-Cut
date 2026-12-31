@@ -52,6 +52,8 @@ A story mode mod for [VISE](https://github.com/letilav0/VISE).
   (tap it to start or end it as a mission, with the game's marker and route), and every place by type and distance
   (pick one to set your GPS).
 - Each story save keeps its own cycle, robberies, money and timer.
+- Tap **Developer** at the bottom of the app 10 times to open its test tools (call the cops, mark places robbed, reset
+  everything and more).
 
 ## Install
 
