@@ -61,7 +61,7 @@ A story mode mod for [VISE](https://github.com/letilav0/VISE).
    merge.
 3. Start the game, load your story save, open your phone and tap **The Cut**.
 
-If something doesn't work, look for lines that start with `[the cut]` in `vise.log`.
+If something doesn't work, open an issue here on GitHub.
 
 ## Files
 
