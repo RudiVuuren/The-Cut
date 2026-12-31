@@ -9,11 +9,15 @@ a job. Pay him and do the job, or his cops come for you. Get busted or killed an
 
 A story mode mod for [VISE](https://github.com/letilav0/VISE).
 
-## The goal
+## Why The Cut
 
-- **Make The Cut:** rob all 96 places in one cycle while you keep Méndez paid and do his jobs.
-- Get busted or killed along the way and he takes everything: the cycle starts over from zero.
-- Rob them all and everything reopens for a new run, with whatever money you kept.
+- **A harder game.** Story mode gets easy once you have money and gear. With Méndez on your back there is always a
+  clock, always a cost, and a bust or death really hurts.
+- **Money that matters.** Normally your millions just pile up. Here half of it goes every 20 minutes, so every
+  robbery counts and you can never sit still.
+- **More of the game.** Robbing banks, jewelers, pawn shops and gang hideouts all over the map, and laundering
+  through fishing, hunting, racing, the gym, pool, golf and more, keeps you trying things you would otherwise skip.
+- **A goal to chase.** Rob all 96 places in one cycle without getting busted or killed to make The Cut.
 
 ## How it plays
 
