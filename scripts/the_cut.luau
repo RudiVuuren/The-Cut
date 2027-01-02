@@ -138,6 +138,7 @@ local function build_rows()
             table.insert(list, { kind = "menu", label = "Captain Mendez", icon = 10, detail = "", on_select = function() go_page("dev_mendez") end })
             table.insert(list, { kind = "menu", label = "Places", icon = 7, detail = "", on_select = function() go_page("dev_places") end })
             table.insert(list, { kind = "menu", label = "Activities", icon = 8, detail = "", on_select = function() go_page("dev_acts") end })
+            table.insert(list, { kind = "menu", label = "Raids", icon = 10, detail = "", on_select = function() go_page("dev_raid") end })
             table.insert(list, act("Reset Everything", "reset"))
         elseif page == "dev_mendez" then
             table.insert(list, act("Reset Time", "timer", 1200))
@@ -150,6 +151,13 @@ local function build_rows()
             table.insert(list, act("Launder $10,000", "launder"))
             table.insert(list, act("Launder All Dirty Money", "launder_all"))
             table.insert(list, act("Get Busted", "bust"))
+        elseif page == "dev_raid" then
+            table.insert(list, act("Start Raid", "raid"))
+            table.insert(list, act("Go To Safehouse", "raid_home"))
+            table.insert(list, act("Win Raid", "raid_win"))
+            table.insert(list, act("Lose Raid", "raid_lose"))
+            table.insert(list, act("Raid In 1 Min", "raid_soon"))
+            table.insert(list, act("Clear Stars", "clear_stars"))
         elseif page == "dev_places" then
             table.insert(list, act("Skip Nearest Place", "skip"))
             table.insert(list, act("Mark Nearest Place Robbed", "rob"))
@@ -462,7 +470,7 @@ local function header()
         text(142, 66, "THE CUT", "bold", 54, C.white)
     else
         art(ART.back, 26, 70, 48, 48, C.soft)
-        local DEV_TITLES = { dev = "Developer", dev_mendez = "Mendez", dev_places = "Places", dev_acts = "Activities" }
+        local DEV_TITLES = { dev = "Developer", dev_mendez = "Mendez", dev_places = "Places", dev_acts = "Activities", dev_raid = "Raids" }
         local title = if page == "activities" then "Activities" elseif DEV_TITLES[page] then DEV_TITLES[page] else "Robberies"
         text(84, 54, title, "bold", 50, C.white)
         local sub = ""

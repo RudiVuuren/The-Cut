@@ -24,7 +24,11 @@ local function N(name, sig, ...)
     return nil
 end
 -- Only a notice's second line shows in game, so the whole message goes there. Short; Title Case unless a sentence.
-local function tip(text) pcall(GameUI.notice, "tip", "The Cut", text, { seconds = 5 }) end
+-- Tips stay longer the longer they are: 4 s plus a second per 10 letters (up to 12 s), or more if asked.
+local function tip(text, secs)
+    local t = math.clamp(4 + #tostring(text) / 10, 4, 12)
+    pcall(GameUI.notice, "tip", "The Cut", text, { seconds = math.max(t, secs or 0) })
+end
 local function u32(v) return (tonumber(v) or 0) % 4294967296 end
 local function hex_list(t)
     local out = {}
@@ -356,12 +360,14 @@ local function heat_start(why)
     tip(why)
 
 end
+local stars_clear_later -- set below: keeps clearing until the stars are really gone
 local function heat_stop(how)
     heat.on, heat.chased = false, false
     local p = player()
     if p then
         N("PLAYER::CLEAR_PLAYER_WANTED_LEVEL", "h->", p)
         N("PLAYER::RESET_WANTED_LEVEL_DIFFICULTY", "h->", p)
+        if stars_clear_later then stars_clear_later(p, true) end
     end
 
 end
@@ -522,9 +528,11 @@ local function new_round()
     save()
 end
 new_round_after_bribe = new_round
+local raid_end_busted -- set below (a raid ends when you're busted or killed)
 local function busted(how)
     local lost = take_up_to(wealth())
     if heat.on then heat_stop(how) end
+    if raid_end_busted then raid_end_busted(how) end
     reset_cycle()
     tip(if how == "busted" then "Busted. Méndez took everything!" else "Wasted. Méndez took everything!")
 
@@ -535,6 +543,234 @@ end
 local busy = {}                         -- activity id -> clock it started (golf, minigolf, pool, race)
 local ride_at, ride_id = -100, nil      -- last second on a kayak / jet ski / bicycle
 local in_mission, in_gym, rod_in_hand, menu_open = false, false, false, false
+
+--------------------------------------------------------------------------------------------------------- raids
+-- A raid: the police come for your safehouse. You have 5:00 to get there. Inside the circle (75 m) the wanted level
+-- starts: the game's 5-star police, told where you are every second. Once a cop is near you, hold out for 1:30
+-- without leaving the circle (10 s to get back in). Survive and they give up. Too late, out of the circle too long,
+-- busted or killed: they take everything (cash, bank and dirty money). Raids come after 60 min of play, 10 min
+-- sooner for every $1,000,000 you have (at least 10 min); the clock stops like Méndez's and while his cops hunt you.
+local WorldHelpers = require("world_helpers")
+local HOME = { x = -80.0, y = -969.0 } -- the safehouse
+local RAID_TRAVEL, RAID_HOLD, RAID_ZONE, RAID_GRACE, RAID_SLOT = 300, 90, 75, 10, 2
+local RAID_COP_RANGE, RAID_COP_WAIT = 80, 90 -- a cop this close starts the hold; it starts anyway after 90 s
+local COP_GROUP = vise.joaat("COP")
+local raid = nil       -- { phase = "travel" | "wait" | "defend", left, outside, spot, stars_try, blip, obj, zone }
+local raid_next = nil  -- seconds of play to the next raid
+local stars_back = nil -- { t, zero, cap, th }: a clear in progress (see stars_clear)
+local function raid_interval() return math.max(600, 3600 - 600 * math.floor(wealth() / 1000000)) end
+local function home_z()
+    local x, y, z = player_pos()
+    if x and (x - HOME.x) ^ 2 + (y - HOME.y) ^ 2 < 15 * 15 then HOME.z = z end
+    if HOME.z then return HOME.z end
+    local hz = tonumber(N("PATH::GET_APPROX_HEIGHT_FOR_POINT", "f32,f32->f32", HOME.x, HOME.y))
+    return if hz and hz > -100 and hz < 2000 then hz else 0.0
+end
+local function remove_blip(id)
+    local b = buffer.create(4)
+    buffer.writei32(b, 0, id)
+    N("MAP::REMOVE_BLIP", "buf->", b)
+end
+local function raid_marks_off()
+    if not raid then return end
+    if raid.blip then N("PATH::_STOP_ROUTE_IN_GPS_SLOT", "i32->", RAID_SLOT) remove_blip(raid.blip) raid.blip = nil end
+    if raid.obj and raid.obj ~= 0 then N("VISE::_CLEAR_OBJECTIVE", "u32->b", raid.obj) raid.obj = nil end
+    if raid.zone then remove_blip(raid.zone) raid.zone = nil end
+end
+local function raid_objective(text)
+    if raid.obj and raid.obj ~= 0 then N("VISE::_CLEAR_OBJECTIVE", "u32->b", raid.obj) end
+    local b = buffer.create(#text + 1)
+    buffer.writestring(b, 0, text)
+    raid.obj = N("VISE::_SHOW_OBJECTIVE", "buf,i32->u32", b, 10000)
+end
+local function raid_marks_on()
+    local z = home_z()
+    local id = N("MAP::BLIP_ADD_FOR_COORDS", "u32,v3->i32", STYLE_OBJECTIVE, HOME.x, HOME.y, z)
+    if type(id) == "number" and id ~= 0 then
+        raid.blip = id
+        N("MAP::BLIP_ADD_MODIFIER", "i32,u32->b", id, KEEP_DISTANCE)
+        N("VISE::_START_GPS_ROUTE_TO_BLIP", "i32,u32,u32,i32->i32", RAID_SLOT, COLOR_OBJECTIVE, 0, id)
+    end
+    local zid = N("MAP::BLIP_ADD_FOR_RADIUS", "u32,v3,f32,b->i32", STYLE_OBJECTIVE, HOME.x, HOME.y, z, RAID_ZONE + 0.0, false)
+    if type(zid) == "number" and zid ~= 0 then raid.zone = zid end
+    raid_objective("Get to your safehouse")
+end
+-- cops near you: peds in the "COP" relationship group (the dispatched-police list reads empty)
+local function cops_near(range)
+    local p = player()
+    local x, y = player_pos()
+    if not p or not x then return 0 end
+    local n = 0
+    for _, e in ipairs(WorldHelpers.get_all_peds(300)) do
+        if e ~= p then
+            local ex, ey = N("ENTITY::GET_ENTITY_COORDS", "h,b->v3", e, false)
+            if type(ex) == "number" and (ex - x) ^ 2 + (ey - y) ^ 2 < range * range
+                and N("PED::GET_PED_RELATIONSHIP_GROUP_HASH", "h->u32", e) == COP_GROUP
+                and N("ENTITY::IS_ENTITY_DEAD", "h->b", e) ~= true then
+                n += 1
+            end
+        end
+    end
+    return n
+end
+-- When a raid ends everyone around you goes (within 200 m): cops, SWAT, guards and anyone else who would keep the
+-- fight or the report going. Not you, your partner, or anyone in your car.
+local function handle_buf(e)
+    local b = buffer.create(16)
+    buffer.writestring(b, 0, e, 16)
+    return b
+end
+local function delete_cops(range)
+    local p = player()
+    local x, y = player_pos()
+    if not p or not x then return 0 end
+    local keep = { [p] = true }
+    local partner = N("PLAYER::_GET_PARTNER_PED", "->h")
+    if partner then keep[partner] = true end
+    local car = if N("PED::IS_PED_IN_ANY_VEHICLE", "h,b->b", p, false) == true then N("PED::GET_VEHICLE_PED_IS_USING", "h,b->h", p, false) else nil
+    local n = 0
+    for _, e in ipairs(WorldHelpers.get_all_peds(300)) do
+        if not keep[e] then
+            local ex, ey = N("ENTITY::GET_ENTITY_COORDS", "h,b->v3", e, false)
+            local in_my_car = car ~= nil and N("PED::IS_PED_IN_VEHICLE", "h,h,b->b", e, car, false) == true
+            if type(ex) == "number" and (ex - x) ^ 2 + (ey - y) ^ 2 < range * range and not in_my_car then
+                N("ENTITY::SET_ENTITY_AS_MISSION_ENTITY", "h,b,b->", e, true, true)
+                N("PED::DELETE_PED", "buf->", handle_buf(e))
+                n += 1
+            end
+        end
+    end
+    return n
+end
+-- 5 stars the way his heat does it (a police report when not wanted, 5 stars until they stick), spotted every second
+local function raid_wanted(p, dt)
+    raid.stars_try -= dt
+    local w = N("PLAYER::GET_PLAYER_WANTED_LEVEL", "h->i32", p) or 0
+    if w < 5 and raid.stars_try <= 0 then
+        raid.stars_try = 1
+        N("PLAYER::_SET_MAX_WANTED_SCORE", "i32->", -1)
+        if w == 0 then report_player() end
+        N("PLAYER::SET_PLAYER_WANTED_LEVEL", "h,i32->", p, 5)
+    end
+    N("LAW::_SET_CAN_LAW_ARREST_PED", "h,b->", p, true)
+    raid.spot -= dt
+    if raid.spot <= 0 then
+        raid.spot = 1
+        N("PLAYER::REPORT_POLICE_SPOTTED_PLAYER", "h,i32->", p, 0)
+    end
+end
+-- Clearing the stars: one CLEAR_PLAYER_WANTED_LEVEL only makes the police lose sight of you, and they want you
+-- again at once. So keep clearing every tick, with both star limits shut to 0, until the stars read 0 for 3 s in a
+-- row (at least 5 s, at most 120 s), deleting the cops around you every 2 s (that is what makes it stick); then
+-- open the limits again.
+local function stars_clear(p, sweep)
+    if stars_back then stars_back.t = 0 stars_back.zero = 0 stars_back.sweep = stars_back.sweep or sweep return end
+    local th = N("PLAYER::GET_WANTED_LEVEL_THRESHOLD", "i32->i32", 6)
+    local cap = N("PLAYER::GET_MAX_WANTED_LEVEL", "->i32")
+    stars_back = { t = 0, zero = 0, cap = math.clamp(tonumber(cap) or 5, 1, 5), th = th, sweep = sweep, sweep_t = 0 }
+
+end
+stars_clear_later = stars_clear
+local function stars_back_tick(dt)
+    if not stars_back then return end
+    local p = player()
+    if not p then return end
+    N("PLAYER::SET_MAX_WANTED_LEVEL", "i32->", 0)
+    N("PLAYER::_SET_MAX_WANTED_SCORE", "i32->", 0)
+    N("PLAYER::SET_PLAYER_WANTED_LEVEL", "h,i32->", p, 0)
+    N("PLAYER::CLEAR_PLAYER_WANTED_LEVEL", "h->", p)
+    N("PLAYER::RESET_WANTED_LEVEL_DIFFICULTY", "h->", p)
+    stars_back.t += dt
+    if stars_back.sweep then
+        stars_back.sweep_t -= dt
+        if stars_back.sweep_t <= 0 then
+            stars_back.sweep_t = 2
+            delete_cops(200)
+        end
+    end
+    local w = N("PLAYER::GET_PLAYER_WANTED_LEVEL", "h->i32", p) or 0
+    stars_back.zero = if w == 0 then stars_back.zero + dt else 0
+    if (stars_back.t >= 5 and stars_back.zero >= 3) or stars_back.t >= 120 then
+        local th = tonumber(stars_back.th)
+        if th and th > 0 and th < 20000 then N("PLAYER::_SET_MAX_WANTED_SCORE", "i32->", th - 1) end
+        N("PLAYER::SET_MAX_WANTED_LEVEL", "i32->", stars_back.cap)
+
+        tip(if w == 0 then "Stars Cleared" else "Stars Remain", 3)
+        stars_back = nil
+    end
+end
+local function raid_end(won, why, taken)
+    raid_marks_off()
+    local was = raid
+    raid = nil
+    raid_next = raid_interval()
+    local p = player()
+    if was and was.phase ~= "travel" and p then stars_clear(p, true) end
+    if won then
+        tip("Raid Over", 4)
+    elseif not taken then
+        local lost = take_up_to(wealth())
+        tip("Raid Lost: -" .. money(lost), 6)
+
+    end
+
+    save()
+end
+local function raid_start()
+    if raid then return end
+    raid = { phase = "travel", left = RAID_TRAVEL, outside = 0, spot = 0, stars_try = 0 }
+    raid_marks_on()
+    tip("Raid! Get To Your Safehouse: 5:00", 8)
+
+end
+local function raid_tick(dt)
+    if not raid then return end
+    local p = player()
+    local x, y = player_pos()
+    if not p or not x then return end
+    local inside = (x - HOME.x) ^ 2 + (y - HOME.y) ^ 2 < RAID_ZONE * RAID_ZONE
+    if raid.phase == "travel" then
+        raid.left -= dt
+        if inside then
+            raid.phase, raid.left, raid.cop_t = "wait", RAID_COP_WAIT, 0
+            raid_objective("Hold the safehouse")
+            tip("Cops Coming. Stay In The Circle", 5)
+        elseif raid.left <= 0 then
+            raid_end(false, "too late")
+            return
+        end
+        return
+    end
+    raid_wanted(p, dt)
+    -- out of the circle: 10 s to get back
+    if inside then raid.outside = 0 else
+        if raid.outside == 0 then tip("Back In The Circle!", 3) end
+        raid.outside += dt
+        if raid.outside > RAID_GRACE then raid_end(false, "left the circle") return end
+    end
+    raid.left -= dt
+    if raid.phase == "wait" then
+        raid.cop_t -= dt
+        if raid.cop_t <= 0 then
+            raid.cop_t = 1
+            if cops_near(RAID_COP_RANGE) > 0 then raid.left = 0 end
+        end
+        if raid.left <= 0 then
+            raid.phase, raid.left = "defend", RAID_HOLD
+            tip("Hold Out: 1:30", 4)
+        end
+    elseif raid.left <= 0 then
+        raid_end(true, "held out")
+    end
+end
+raid_end_busted = function(how) if raid then raid_end(false, how, true) end end
+local function raid_text()
+    if not raid then return if stars_back then "CLEARING STARS" else nil end
+    if raid.outside > 0 then return "GET BACK IN " .. clock_text(RAID_GRACE - raid.outside + 0.99) end
+    if raid.phase == "travel" then return "RAID  GET HOME " .. clock_text(raid.left) end
+    if raid.phase == "wait" then return "RAID  COPS COMING" end
+    return "RAID  HOLD OUT " .. clock_text(raid.left)
+end
 
 ------------------------------------------------------------------------------------------------- counting things
 local function complete(a, how)
@@ -1265,8 +1501,17 @@ local function boss_tick(dt)
         end
     end
     menu_open = N("MISC::_GET_PAUSE_STATE_FLAGS", "->b") == true
-    if not menu_open then heat_tick(dt) end
-    local stopped = in_mission or menu_open or heat.on -- his hunt replaces the round until you pay him off
+    if not menu_open then
+        heat_tick(dt)
+        pcall(raid_tick, dt)
+    end
+    pcall(stars_back_tick, dt)
+    local stopped = in_mission or menu_open or heat.on or raid ~= nil -- his hunt (or a raid) replaces the round
+    -- the next raid: play time only (not in missions, menus or while his cops hunt you)
+    if not stopped and raid_next then
+        raid_next -= dt
+        if raid_next <= 0 then raid_start() end
+    end
     if not stopped then
         local before = boss_left
         boss_left -= dt
@@ -1285,12 +1530,12 @@ local function boss_tick(dt)
     end
     local owe_job = job ~= nil and not job.done
     hud = {
-        pay = if heat.on then "PAY " .. money(bribe_owed()) .. " (75%)" else nil,
+        pay = raid_text() or (if heat.on then "PAY " .. money(bribe_owed()) .. " (75%)" else nil),
         time = clock_text(boss_left) .. (if stopped then " II" else ""),
         what = if not paid_round and owe_job then "PAY & JOB" elseif not paid_round then "PAY" elseif owe_job then "JOB" else "ALL SET",
         level = if heat.on then heat.level else 0,
         owe = (if paid_round then 0 else 1) + (if owe_job then 1 else 0), -- 2 red, 1 orange, 0 green
-        heat = heat.on,
+        heat = heat.on or raid ~= nil,
     }
 end
 -- Always on screen, top centre: [stopwatch] time + what he still wants   [flame] his heat level (only while hunted).
@@ -1368,7 +1613,8 @@ local function send_state()
         total = #ACTIVITIES, kinds = {}, activities = {}, paused = paused,
         boss_owed = money(if heat.on then bribe_owed() else owed), boss_short = have < (if heat.on then bribe_owed() else owed), boss_cut = if heat.on then (if bribe_owed() > math.floor(have * BRIBE_CUT) then "Min" else "75%") elseif owed > math.floor(have * BOSS_CUT) then "Min" else "50%", boss_left = math.floor(boss_left), boss_paused = (in_mission or menu_open) and not heat.on,
         heat = heat.on, heat_level = heat.level, paid = paid_round, dirty = money(dirty), job_mission = JM.on,
-        job = job_text(), job_done = job ~= nil and job.done }
+        job = job_text(), job_done = job ~= nil and job.done,
+        raid = if raid then raid.phase else nil, raid_next = if raid_next then math.floor(raid_next) else nil }
     for _, k in ipairs(KIND_ORDER) do
         local got, all = 0, 0
         for i, pl in ipairs(PLACES) do
@@ -1433,6 +1679,8 @@ local DEV = {
     act_off = function(a) done[tostring(a)] = nil end,
     reset = function() -- everything back to a fresh start: places, activities, dirty money, round, job, cops
         if heat.on then heat_stop("reset") end
+        if raid then raid_end(true, "reset") end
+        raid_next = raid_interval()
         if JM.on then pcall(jm_end) end
         dirty, dirty_note = 0, 0
         table.clear(recent_gains)
@@ -1441,6 +1689,15 @@ local DEV = {
         tip("The Cut Reset")
     end,
     timeouts = function() clear_timeouts() tip("Robbery Timeouts Cleared") end,
+    raid = function() raid_start() end,
+    raid_soon = function() raid_next = 60 tip("Raid In 1:00", 3) end,
+    raid_win = function() if raid then raid_end(true, "test") end end,
+    raid_lose = function() if raid then raid_end(false, "test") end end,
+    raid_home = function()
+        local p = player()
+        if p then N("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", p, HOME.x, HOME.y, home_z() + 0.5, false, false, false, 0.0) end
+    end,
+    clear_stars = function() local p = player() if p then stars_clear(p, true) end end,
 }
 local function dev_tick()
     while #dev_queue > 0 do
@@ -1461,9 +1718,9 @@ local SAVE_CORE, SAVE_SITES = "TheCut", "TheCut Sites"
 local save_gen = nil
 persist = function()
     if save_gen == nil then return end
-    local core = string.format("v1;c=1;d=%s;r=%s;k=%s;b=%d;p=%d;pd=%d;j=%d;jd=%d;dm=%d", key_list(done), key_list(robbed),
+    local core = string.format("v1;c=1;d=%s;r=%s;k=%s;b=%d;p=%d;pd=%d;j=%d;jd=%d;dm=%d;rn=%d", key_list(done), key_list(robbed),
         key_list(skipped), math.floor(boss_left), if paused then 1 else 0, if paid_round then 1 else 0,
-        if job then job.i else 0, if job and job.done then 1 else 0, math.floor(dirty))
+        if job then job.i else 0, if job and job.done then 1 else 0, math.floor(dirty), math.floor(raid_next or raid_interval()))
     pcall(vise.gameui.save_set, SAVE_CORE, save_gen, core)
     pcall(vise.gameui.save_set, SAVE_SITES, save_gen, hex_list(sites))
 end
@@ -1491,6 +1748,10 @@ local function apply_save(core, site_list)
     end
     for h in string.gmatch(site_list or "", "%x+") do sites[tonumber(h, 16)] = true end
     heat.on, heat.chased, heat.bonus = false, false, 0
+    -- a raid in progress belonged to the save you left: forget its blips without touching them
+    raid, stars_back = nil, nil
+    raid_next = if core then tonumber(field(core, "rn")) else nil
+    if raid_next == nil then raid_next = raid_interval() end
     ended_at = clock
     -- the job mission's blip and route went with the save you left: forget them without touching them
     JM = { on = false }
