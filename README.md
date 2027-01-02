@@ -12,7 +12,8 @@ A story mode mod for [VISE](https://github.com/letilav0/VISE).
 ## Why The Cut
 
 - **A harder game.** Story mode gets easy once you have money and gear. With Méndez on your back there is always a
-  clock, always a cost, and a bust or death really hurts.
+  clock, always a cost, and a bust or death really hurts. The richer you get, the more often the police raid your
+  safehouse.
 - **Money that matters.** Normally your millions just pile up. Here half of it goes every 20 minutes, so every
   robbery counts and you can never sit still.
 - **More of the game.** Robbing banks, jewelers, pawn shops and gang hideouts all over the map, and laundering
@@ -36,6 +37,17 @@ A story mode mod for [VISE](https://github.com/letilav0/VISE).
 - If you can afford his payment when the timer ends, he takes it by himself.
 - To call off his cops, pay him **75%** of everything from the app. A new round and job start.
 - Busted or killed outside a mission: Méndez takes everything and the whole cycle starts over.
+
+**Raids**
+
+- Every so often the police raid your safehouse. You get **5 minutes** to get there (marker, route and a circle on the
+  map).
+- Once you're inside the circle the 5-star police come, and they always know where you are. When they reach you,
+  **hold out for 1:30** without leaving the circle (you get 10 seconds to get back in).
+- Survive and the raid is over: your stars clear. Too late, or out of the circle too long, and they take
+  **everything**: cash, bank and dirty money.
+- Raids come after 60 minutes of play, 10 minutes sooner for every $1,000,000 you have (at least every 10 minutes).
+  Missions, menus and Méndez's cops stop that clock, and his own clock stops during a raid.
 
 **Dirty money**
 
@@ -63,8 +75,8 @@ A story mode mod for [VISE](https://github.com/letilav0/VISE).
   (tap it to start or end it as a mission, with the game's marker and route), and every place by type and distance
   (pick one to set your GPS).
 - Each story save keeps its own cycle, robberies, money and timer.
-- Tap **Developer** at the bottom of the app 10 times to open its test tools (call the cops, mark places robbed, reset
-  everything and more).
+- Tap **Developer** at the bottom of the app 10 times to open its test tools (call the cops, start a raid, mark places
+  robbed, reset everything and more).
 
 ## Install
 
@@ -80,7 +92,7 @@ If something doesn't work, open an issue here on GitHub.
 
 | File | In the game folder | What it does |
 | --- | --- | --- |
-| `scripts/the_cut_core.luau` | `scripts\` | The mod: rounds, jobs, cops, loot, activities, map |
+| `scripts/the_cut_core.luau` | `scripts\` | The mod: rounds, jobs, cops, raids, loot, activities, map |
 | `scripts/the_cut.luau` | `scripts\` | The phone app |
 | `scripts/the_cut_vault_heist.luau` | `scripts\` | Vault heists (blowtorch, alarm, cash trolleys) |
 | `scripts/lib/the_cut_vault_*.luau`, `the_cut_prompt_helpers.luau` | `scripts\lib\` | Vault list, settings and world prompts |
